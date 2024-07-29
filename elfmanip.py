@@ -104,7 +104,7 @@ def group_bytes_padded(some_bytes, group_size):
 
 def group_bytes(some_bytes, group_size):
   for i in range(0, len(some_bytes), group_size):
-    yield some_bytes[i:i+group_size]
+    yield some_bytes[i:i+group_size] # TODO this can overrun, but it will just take bytes from the other end?
 
 BYTE_LUT = [
   "00","01","02","03","04","05","06","07","08","09","0A","0B","0C","0D","0E","0F",
@@ -164,7 +164,7 @@ def elf_sections_to_hex(sections, outfile, byte_width, start_addr, img_sz):
   verboseprint(1,"Creating HEX file")
   ssections = sorted(sections, key = lambda x: x.header["sh_addr"])
   last_addr = start_addr
-  remaining = bytearray(0)
+  byte_groups = bytearray(0)
 
   for s in ssections:
     verboseprint(1,"Handling section \"{:s}\"".format(s.name))
@@ -183,27 +183,23 @@ def elf_sections_to_hex(sections, outfile, byte_width, start_addr, img_sz):
       verboseprint(2,"Skipping section \"{:s}\" (and potential other remaining sections) as it starts past the end of the desired image with specified size {:d} byte(s)".format(s.name, img_sz))
       break
     # sections with content...
-    padding = remaining # fold in unaligned bytes from previous section
     offset = 0
     if base > last_addr: # fill gap with zeroes
-      padding += bytearray(base - last_addr)
+      byte_groups.extend(bytearray(base - last_addr))
     else:
       offset = last_addr - base
-    remaining = bytearray(0) # reset remaining bytes
-    for g in group_bytes(padding + s.data()[offset:], byte_width):
-      if len(g) == byte_width:
-        for b in reversed(g):
-          outfile.write(BYTE_LUT[b])
-        outfile.write("\n")
-      else:
-        remaining = g
+    byte_groups.extend(s.data()[offset:])
     # prepare next step
     last_addr = top
 
-  # remaining bytes to write ...
-  if len(remaining) != 0:
-    outfile.write("00"*(byte_width-len(remaining)))
-    for b in reversed(remaining):
+  # Pad the data up to byte_width with zeros
+  if len(byte_groups) % byte_width != 0:
+    byte_groups.extend(bytearray(byte_width - (len(byte_groups) % byte_width)))
+
+  for i in range(0, len(byte_groups), byte_width):
+    g = byte_groups[i:i+byte_width]
+    # g_str = sum((BYTE_LUT[b] for b in reversed(g)), start="")
+    for b in reversed(g):
       outfile.write(BYTE_LUT[b])
     outfile.write("\n")
 
